@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kitchen screen</title>
+<style>*{box-sizing:border-box}body{margin:0;font:17px system-ui;background:#161a1d;color:#eee;padding:16px}input,button{font:inherit;padding:10px;border-radius:8px;border:0}button{font-weight:600;background:#f2b134;color:#111}
+#g{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:14px}.c{background:#252b30;border-radius:12px;padding:14px;border-top:6px solid #e5484d}.c.preparing{border-color:#f2b134}.c.ready{border-color:#46a758}
+li{margin:4px 0}.n{color:#ffd479}.due{font-weight:700}.late{font-weight:700;background:#e5484d;color:#fff;padding:4px 8px;border-radius:6px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}[hidden]{display:none!important}</style></head><body>
+<form id="login" class="row"><input id="pin" type="password" placeholder="Staff PIN" required><input id="branch" placeholder="Branch (blank = all)"><button>Open kitchen</button></form>
+<div id="app" hidden><form id="redeem" class="row"><input id="code" placeholder="Offer code from customer"><button>Redeem offer</button><span id="rm"></span></form></div>
+<p id="s"></p><div id="g"></div>
+<script>
+const $=id=>document.getElementById(id);let pin='',seen=null,ctx;
+async function api(body){let d;try{const r=await fetch('https://script.google.com/macros/s/AKfycbwJOm2TpNrUC-Z6hHm5ZJXtLF6Tg1xpYgB4vvNz041no0XGZL_dNNskausweMAuzS2rRQ/exec',{method:'POST',body:JSON.stringify({pin,...body}),credentials:'omit'});d=await r.json()}catch(e){throw new Error('Could not connect. Check the internet.')}if(!d.ok)throw new Error(d.error||'Something went wrong');return d}
+function el(t,x,c){const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e}
+function beep(){const o=ctx.createOscillator();o.connect(ctx.destination);o.frequency.value=880;o.start();o.stop(ctx.currentTime+.4)}
+async function load(){try{const d=await api({action:'list',branch:$('branch').value.trim()});const g=$('g');g.textContent='';
+for(const o of d.orders){const c=el('div',null,'c '+o.status);c.append(el('h3',(o.table_no?'Table '+o.table_no:'No table')+' · '+o.branch),el('div',o.order_no+' · '+o.name+' · '+new Date(o.placed_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · '+o.status.toUpperCase()));
+if(o.due_at){const left=Math.ceil((new Date(o.due_at)-Date.now())/60000),late=o.status!=='ready'&&left<0;c.append(el('p','Make by '+new Date(o.due_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(o.status==='ready'?'':late?' · LATE by '+(-left)+' min':' · '+left+' min left'),late?'late':'due'))}
+const u=el('ul');for(const i of JSON.parse(o.items))u.append(el('li',i.qty+' × '+i.name));c.append(u);if(o.notes)c.append(el('p','Note: '+o.notes,'n'));
+const row=el('div',null,'row');const next={new:'preparing',preparing:'ready',ready:'served'}[o.status];
+for(const [label,status] of [['Mark '+next,next],['Cancel','cancelled']]){const b=el('button',label);b.onclick=async()=>{if(status==='cancelled'&&!confirm('Cancel this order?'))return;await api({action:'status',order_no:o.order_no,status});load()};row.append(b)}
+c.append(row);g.append(c)}
+if(seen&&d.orders.some(o=>!seen.has(o.order_no)))beep();seen=new Set(d.orders.map(o=>o.order_no));
+$('s').textContent=d.orders.length+' open orders · updated '+new Date().toLocaleTimeString();return true}catch(e){$('s').textContent='Problem: '+e.message;return false}}
+$('login').onsubmit=async e=>{e.preventDefault();pin=$('pin').value;ctx=new AudioContext();if(await load()){$('login').hidden=true;$('app').hidden=false;setInterval(load,10000)}};
+$('redeem').onsubmit=async e=>{e.preventDefault();try{const d=await api({action:'redeem',code:$('code').value.trim().toUpperCase()});$('rm').textContent='✅ Give '+d.percent+'% off to '+d.name;$('code').value=''}catch(err){$('rm').textContent='❌ '+err.message}};
+</script></body></html>
